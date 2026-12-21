@@ -1,0 +1,8 @@
+METRIC,VALUE
+Total_Monthly_Files,12
+Total_Rows_Read,31722
+Valid_Rows,31301
+Rejected_Rows,421
+Duplicate_REQ_NO,1073
+Conflicting_REQ_NO,756
+Missing_REQ_NO,0
