@@ -1,3 +1,4 @@
+
 import duckdb
 from src.ingest import run_ingest
 
@@ -8,7 +9,8 @@ def test_row_reconciliation_rule():
     rows_quarantined = 5
     assert rows_read == rows_loaded + rows_quarantined
 
-    def test_repeat_loading_same_file_does_not_add_duplicate_rows(tmp_path):
+
+def test_repeat_loading_same_file_does_not_add_duplicate_rows(tmp_path):
     csv_path = tmp_path / "monthly_data.csv"
     db_path = tmp_path / "civicpulse.duckdb"
 
