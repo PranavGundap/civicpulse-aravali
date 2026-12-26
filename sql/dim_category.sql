@@ -1,5 +1,4 @@
 -- One row per unique service request category.
--- One row per unique service request category.
 
 CREATE OR REPLACE TABLE dim_category AS
 SELECT DISTINCT
