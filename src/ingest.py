@@ -159,7 +159,9 @@ def run_ingest(file_path: str | None = None, db_path: str = "data/civicpulse.duc
         monthly_files = sorted(glob.glob("data/raw/AEFS_requests_20*.csv"))
         if not monthly_files:
             raise FileNotFoundError("No monthly CSV files found in data/raw/")
-        file_path = monthly_files[0]
+        for fp in monthly_files:
+            run_ingest(file_path=fp, db_path=db_path)
+        return
 
     source_file = os.path.basename(file_path)
     started_at = datetime.now(timezone.utc).replace(tzinfo=None)
@@ -270,25 +272,6 @@ def run_ingest(file_path: str | None = None, db_path: str = "data/civicpulse.duc
                 )
             )
 
-    if valid_rows:
-        con.executemany(
-            """
-            INSERT OR REPLACE INTO service_requests
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            valid_rows,
-        )
-
-    con.execute("DELETE FROM rejected_service_records WHERE source_file = ?", [source_file])
-    if reject_rows:
-        con.executemany(
-            """
-            INSERT OR REPLACE INTO rejected_service_records
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            reject_rows,
-        )
-
     rows_loaded = len(valid_rows)
     rows_set_aside = len(reject_rows)
     assert rows_read == rows_loaded + rows_set_aside, (
@@ -296,28 +279,56 @@ def run_ingest(file_path: str | None = None, db_path: str = "data/civicpulse.duc
     )
 
     finished_at = datetime.now(timezone.utc).replace(tzinfo=None)
-    con.execute(
-        """
-        INSERT INTO pipeline_run_log
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        """,
-        [
-            next_run_id,
-            started_at,
-            finished_at,
-            "SUCCESS",
-            source_file,
-            rows_read,
-            rows_loaded,
-            rows_set_aside,
-        ],
-    )
 
-    print(f"[INGEST] File: {source_file}")
-    print(f"[INGEST] PII columns dropped: {pii_to_drop}")
-    print(f"[INGEST] rows_read={rows_read} | rows_loaded={rows_loaded} | rows_set_aside={rows_set_aside}")
-    print("[INGEST] Run log entry:")
-    print(con.execute("SELECT * FROM pipeline_run_log WHERE run_id = ?", [next_run_id]).fetchdf().to_string(index=False))
+    con.execute("BEGIN TRANSACTION")
+    try:
+        if valid_rows:
+            valid_df = pd.DataFrame(valid_rows, columns=[f"c{i}" for i in range(12)])
+            con.register("_valid_df", valid_df)
+            try:
+                con.execute("INSERT OR REPLACE INTO service_requests SELECT * FROM _valid_df")
+            finally:
+                con.unregister("_valid_df")
+
+        con.execute("DELETE FROM rejected_service_records WHERE source_file = ?", [source_file])
+        if reject_rows:
+            reject_df = pd.DataFrame(reject_rows, columns=[f"c{i}" for i in range(9)])
+            con.register("_reject_df", reject_df)
+            try:
+                con.execute("INSERT OR REPLACE INTO rejected_service_records SELECT * FROM _reject_df")
+            finally:
+                con.unregister("_reject_df")
+
+        con.execute("DELETE FROM pipeline_run_log WHERE source_file = ?", [source_file])
+        con.execute(
+            """
+            INSERT INTO pipeline_run_log
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            [
+                next_run_id,
+                started_at,
+                finished_at,
+                "SUCCESS",
+                source_file,
+                rows_read,
+                rows_loaded,
+                rows_set_aside,
+            ],
+        )
+        con.execute("COMMIT")
+    except Exception:
+        try:
+            con.execute("ROLLBACK")
+        except Exception:
+            pass
+        raise
+
+    print(f"[INGEST] File: {source_file}", flush=True)
+    print(f"[INGEST] PII columns dropped: {pii_to_drop}", flush=True)
+    print(f"[INGEST] rows_read={rows_read} | rows_loaded={rows_loaded} | rows_set_aside={rows_set_aside}", flush=True)
+    print("[INGEST] Run log entry:", flush=True)
+    print(con.execute("SELECT * FROM pipeline_run_log WHERE run_id = ?", [next_run_id]).fetchdf().to_string(index=False), flush=True)
 
     con.close()
 

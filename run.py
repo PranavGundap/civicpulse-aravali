@@ -11,8 +11,9 @@ SQL_DIR = BASE_DIR / "sql"
 COMMANDS = {
     "ingest": [sys.executable, "-m", "src.ingest"],
     "validate": [sys.executable, "-m", "src.validate"],
+    "export": [sys.executable, "-m", "src.export_parquet"],
     "dashboard": ["streamlit", "run", "src/app.py"],
-    "test": ["pytest"],
+    "test": [sys.executable, "-m", "pytest"],
 }
 
 
@@ -39,7 +40,7 @@ def build_tables():
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
-        print("Usage: python run.py [ingest | validate | pipeline | dashboard | test]")
+        print("Usage: python run.py [ingest | validate | export | pipeline | dashboard | test]")
         sys.exit(1)
 
     cmd = sys.argv[1]
@@ -48,6 +49,7 @@ if __name__ == "__main__":
         subprocess.run(COMMANDS["ingest"], check=True)
         subprocess.run(COMMANDS["validate"], check=True)
         build_tables()
+        subprocess.run(COMMANDS["export"], check=True)
 
     elif cmd in COMMANDS:
         subprocess.run(COMMANDS[cmd], check=True)
